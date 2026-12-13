@@ -1,0 +1,55 @@
+name: Append-only research backup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/research-backup.yml']
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: research-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.repository == 'WillyNilsson/OpenAIAnthropicMathExtensions-Backup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Fetch all branches and tags, verify restore, archive without overwriting
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: https://github.com/WillyNilsson/OpenAIAnthropicMathExtensions.git
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          cd "$work"
+          git init --bare source.git
+          git -C source.git fetch --no-tags "$SOURCE" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+          git -C source.git symbolic-ref HEAD refs/heads/main
+          git -C source.git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags | LC_ALL=C sort > refs.txt
+          test -s refs.txt
+          digest="$(sha256sum refs.txt | cut -d' ' -f1)"
+          tag="snapshot-$digest"
+          if assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name]|sort|join(",")' 2>/dev/null)"; then
+            test "$assets" = "SHA256SUMS,refs.txt,research.bundle"
+            echo "Identical verified snapshot already archived: $tag"
+            exit 0
+          fi
+          git -C source.git fsck --full --no-reflogs
+          git -C source.git bundle create "$work/research.bundle" --branches --tags
+          git init --bare restore.git
+          git -C restore.git bundle verify "$work/research.bundle"
+          git -C restore.git fetch --no-tags "$work/research.bundle" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+          git -C restore.git symbolic-ref HEAD refs/heads/main
+          git -C restore.git fsck --full --no-reflogs
+          git -C restore.git for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags | LC_ALL=C sort > restored-refs.txt
+          cmp refs.txt restored-refs.txt
+          sha256sum research.bundle refs.txt > SHA256SUMS
+          stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh release create "$tag" research.bundle refs.txt SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Research backup $stamp" --notes "Complete Git branch/tag history from the public source repository; restored and ref-checked before upload. This is a recovery snapshot, not a research release. No source files or workflows were executed." --latest=false
+          echo "Verified snapshot: $tag"
+          echo "Branches: $(grep -c ' refs/heads/' refs.txt)"
+          echo "Tags: $(grep -c ' refs/tags/' refs.txt)"
