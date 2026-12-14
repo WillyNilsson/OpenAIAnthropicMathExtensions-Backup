@@ -4,12 +4,23 @@ Recovery-only archive of [OpenAIAnthropicMathExtensions](https://github.com/Will
 
 ## Automatic snapshots
 
-The [backup workflow](.github/workflows/research-backup.yml) checks the source every three hours, and can be run manually from Actions. It fetches all Git branch and tag references, creates a self-contained Git bundle, restores it in a fresh bare repository, checks the restored object database and compares every reference. A new [release](https://github.com/WillyNilsson/OpenAIAnthropicMathExtensions-Backup/releases) is created only when the source reference list changes. Each snapshot uses the SHA-256 of that list as its tag. No older releases are overwritten or deleted by the workflow.
+The [backup workflow](.github/workflows/research-backup.yml) is scheduled every three hours, at 02:47, 05:47, 08:47, 11:47, 14:47, 17:47, 20:47 and 23:47 UTC, and can be run manually from Actions. It fetches all Git branch and tag references, creates a self-contained Git bundle, restores it in a fresh bare repository, checks the restored object database and compares every reference. A new [release](https://github.com/WillyNilsson/OpenAIAnthropicMathExtensions-Backup/releases) is created only when the source reference list changes. Each snapshot uses the SHA-256 of that list as its tag. No older releases are overwritten or deleted by the workflow.
 
 Each completed release contains:
+
 - `research.bundle`: Git objects and all captured branch/tag history.
 - `refs.txt`: exact branch/tag names and object IDs.
 - `SHA256SUMS`: integrity hashes.
+
+## Check freshness and scheduling separately
+
+Read the latest successful run in [Actions](https://github.com/WillyNilsson/OpenAIAnthropicMathExtensions-Backup/actions/workflows/research-backup.yml). Its summary records the UTC check time, trigger, run attempt, source main, reference digest and recovery snapshot. A successful check can reuse an existing release when all source refs are unchanged. On that path the workflow checks the required asset names; it does not perform a new restore test. The age of the newest release alone therefore does not measure backup health.
+
+A push-triggered or manually rerun job demonstrates execution, not recurring scheduling. Confirm a successful run with event `schedule` before marking a scheduling incident resolved. GitHub may delay or drop scheduled jobs, so preserve the observation time and distinguish a missed nominal opportunity from a diagnosed cause.
+
+On 2026-12-14, four scheduled opportunities had no visible run. The existing job was rerun successfully and its newly uploaded archive was independently downloaded, checksum-checked and restored: [recovery snapshot](https://github.com/WillyNilsson/OpenAIAnthropicMathExtensions-Backup/releases/tag/snapshot-0dc4e0bf167b8e8e349d87790ba64a5f6a620970be8d6ce1c880a2808460cfec), containing 24 branches and 45 tags. The cron was changed while preserving the three-hour cadence, following GitHub's [documented schedule restart procedure](https://docs.github.com/en/actions/how-tos/troubleshoot-workflows#scheduled-workflow-stopped-running). The original cause was not established. An actual successful scheduled run is still required to verify recurrence after this repair; consult Actions for later evidence.
+
+Maintain this repository through a dedicated dated branch and reviewed pull request. Preserve all earlier snapshots and branches, the three-hour cadence, manual trigger, repository guard, serialized runs and restore checks. Never force-push recovery history or run research source files as part of a backup. Technical work is performed by ChatGPT under Willy Nilsson's research direction and orchestration.
 
 ## Restore without modifying the source
 

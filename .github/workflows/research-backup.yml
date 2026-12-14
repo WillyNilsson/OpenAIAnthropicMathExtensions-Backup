@@ -4,7 +4,8 @@ on:
     branches: [main]
     paths: ['.github/workflows/research-backup.yml']
   schedule:
-    - cron: '17 */3 * * *'
+    # UTC, every three hours. Changed on 2026-12-14 to restart the schedule.
+    - cron: '47 2-23/3 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -33,9 +34,30 @@ jobs:
           test -s refs.txt
           digest="$(sha256sum refs.txt | cut -d' ' -f1)"
           tag="snapshot-$digest"
+          source_main="$(git -C source.git rev-parse refs/heads/main)"
+          branches="$(git -C source.git for-each-ref --format='%(refname)' refs/heads | wc -l)"
+          tags="$(git -C source.git for-each-ref --format='%(refname)' refs/tags | wc -l)"
+          report_check() {
+            local outcome="$1" verification="$2"
+            {
+              printf '## Research backup check\n\n'
+              printf '| Field | Observed value |\n|---|---|\n'
+              printf '| Completed (UTC) | %s |\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              printf '| Outcome | %s |\n' "$outcome"
+              printf '| Trigger | `%s` |\n' "$GITHUB_EVENT_NAME"
+              printf '| Run / attempt | %s / %s |\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              printf '| Source main | `%s` |\n' "$source_main"
+              printf '| Source refs SHA-256 | `%s` |\n' "$digest"
+              printf '| Captured branches / tags | %s / %s |\n' "$branches" "$tags"
+              printf '| Backup workflow revision | `%s` |\n' "$GITHUB_SHA"
+              printf '| Verification | %s |\n' "$verification"
+              printf '\n[Recovery snapshot](https://github.com/%s/releases/tag/%s)\n' "$GITHUB_REPOSITORY" "$tag"
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          }
           if assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name]|sort|join(",")' 2>/dev/null)"; then
             test "$assets" = "SHA256SUMS,refs.txt,research.bundle"
             echo "Identical verified snapshot already archived: $tag"
+            report_check 'Unchanged refs; existing archive reused' 'Required assets present; no new restore test in this run'
             exit 0
           fi
           git -C source.git fsck --full --no-reflogs
@@ -53,3 +75,4 @@ jobs:
           echo "Verified snapshot: $tag"
           echo "Branches: $(grep -c ' refs/heads/' refs.txt)"
           echo "Tags: $(grep -c ' refs/tags/' refs.txt)"
+          report_check 'New archive created' 'Fresh bundle verified, restored, fsck checked and all refs compared before upload'
